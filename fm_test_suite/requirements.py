@@ -14,10 +14,13 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-# `#### `[FM-MCC-0005]` IAM-first load order`  (3+ hashes, id in backticks, optional title)
-_REQ_HEADING = re.compile(r"^#{3,}\s+`\[(FM-[A-Z]+-[0-9]+)\]`\s*(.*)$")
-# `*Verification: Conformance-test* — …`  or  `*Verification: Static-check + Conformance-test* — …`
-_VERIFICATION = re.compile(r"^\*Verification:([^*]*)\*\s*(.*)$")
+# `#### `[FM-MCC-0005]` …` — 3+ hashes; id in backticks; DOTTED sub-ids (`[FM-INV-0003.1]`) are
+# their OWN requirement, not the parent's (Turing #3).
+_REQ_HEADING = re.compile(r"^#{3,}\s+`\[(FM-[A-Z]+-[0-9]+(?:\.[0-9]+)?)\]`\s*(.*)$")
+# All Verification forms (Turing #3): `*Verification: …*`, bold `**Verification: …**`, and
+# qualified `*Verification (operational): …*`. Capture the KINDS (up to the first `*` or em-dash);
+# `(deviation period): Inspection …` correctly falls out (no "Conformance-test" in the kinds).
+_VERIFICATION = re.compile(r"^\*{1,2}Verification(?:\s*\([^)]*\))?:\s*([^*—]*)")
 
 
 @dataclass(frozen=True)
@@ -56,7 +59,7 @@ def parse(spec_path: str | Path) -> list[MandatedTest]:
             kinds = tuple(k.strip() for k in v.group(1).split("+") if k.strip())
             if any("Conformance-test" in k for k in kinds):
                 seen.add(cur_id)
-                mandated.append(MandatedTest(cur_id, cur_title, kinds, v.group(2).strip()))
+                mandated.append(MandatedTest(cur_id, cur_title, kinds, line.strip()))
     return mandated
 
 

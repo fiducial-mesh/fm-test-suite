@@ -23,6 +23,15 @@ def pytest_addoption(parser):
                      help="target substrate the conformance assertions hit (design §5)")
 
 
+def pytest_configure(config):
+    # Session gate (Turing #2): --substrate=deployed with no endpoint would let a non-deployed-aware
+    # test pass in-memory while claiming deployed coverage — a false green. Refuse the whole run.
+    if config.getoption("--substrate") == "deployed" and not os.environ.get("FM_MESH_URL"):
+        import pytest as _pytest
+        _pytest.exit("--substrate=deployed requires FM_MESH_URL (the deployed mesh endpoint) — "
+                     "refusing to run deployed mode against no substrate", returncode=2)
+
+
 @pytest.fixture(scope="session")
 def substrate(request) -> str:
     return request.config.getoption("--substrate")
