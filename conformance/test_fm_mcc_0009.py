@@ -39,30 +39,47 @@ class _SecretPlugin:
         pass
 
 
-def _frame(plugin):
-    frame = Frame(handles={}, events=ActSink(Act(), frame_principal_id="mcc-frame"))
+def _frame(act, plugin):
+    frame = Frame(handles={}, events=ActSink(act, frame_principal_id="mcc-frame"))
     frame.load(IamPlugin(seeded_roster()))
     frame.load(PgePlugin(pge=Pge(allow_all_corpus())))
     frame.load(plugin)
     return frame
 
 
+@pytest.mark.xfail(
+    strict=True,
+    reason="core#83: the frame emits mcc.auth_denied/non-agent-op for a privileged agent refusal, "
+           "not the mandated mcc.agent_secret_path_denied per [FM-MCC-0009] — a declared "
+           "[FM-MCC-0013] terminal that is emitted nowhere in core. xfail flips to XPASS (a strict "
+           "failure) the moment the frame emits the distinct terminal, signalling the gap is closed.",
+)
 @pytest.mark.fm_conformance("FM-MCC-0009")
-def test_fm_mcc_0009_agent_dispatch_is_refused_before_the_handler_runs():
-    """A PRIVILEGED (secret-rotation) op is refused on the agent surface AT THE FRAME BOUNDARY —
-    the refusal happens *before the plugin handler runs* (the handler never executes)."""
+def test_fm_mcc_0009_agent_privileged_call_denied_at_frame_and_audited():
+    """[FM-MCC-0009], in FULL — an agent call to a PRIVILEGED op shall be (a) denied at the frame
+    boundary BEFORE the plugin handler runs, and (b) emit the distinct `mcc.agent_secret_path_denied`
+    terminal to ACT. Clause (a) holds today; clause (b) does NOT (frame emits mcc.auth_denied), so
+    this xfails on core#83. Prior versions of this test asserted only (a) and masked (b) green."""
+    act = Act()
     plugin = _SecretPlugin()
-    frame = _frame(plugin)
+    frame = _frame(act, plugin)
+
     with pytest.raises(NotOnAgentSurface):
         frame.dispatch("secret", "rotate_key", credentials="watson")
-    assert plugin.ran is False                      # refused before reaching the handler
+    assert plugin.ran is False                                          # (a) denied before the handler ran
+
+    # (b) the mandated distinct terminal — NOT the generic mcc.auth_denied
+    emitted = [se.event.event_type for se in act.store.all_events()]
+    assert "mcc.agent_secret_path_denied" in emitted
 
 
 @pytest.mark.fm_conformance("FM-MCC-0009")
 def test_fm_mcc_0009_operator_surface_reaches_the_same_op():
-    """The refusal is surface-specific, not a blanket deny: the same PRIVILEGED op DOES execute on
-    the operator surface — so the agent-surface refusal is real separation, not refuse-everywhere."""
+    """The frame-boundary refusal is surface-specific, not a blanket deny: the same PRIVILEGED op
+    DOES execute on the operator surface — so the agent-surface refusal is real separation, not
+    refuse-everywhere. (This clause is met and passes; the audit-event clause is the xfail above.)"""
+    act = Act()
     plugin = _SecretPlugin()
-    frame = _frame(plugin)
+    frame = _frame(act, plugin)
     result = frame.dispatch_operator("secret", "rotate_key", credentials="watson")
     assert plugin.ran is True and result == {"rotated": True}

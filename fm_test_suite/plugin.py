@@ -22,7 +22,7 @@ import pytest
 from . import collect
 from .verdict import Deviation
 
-_ORDER = {"pass": 0, "deviated": 1, "fail": 2}          # worst wins
+_ORDER = {"pass": 0, "deviated": 1, "known-gap": 2, "fail": 3}   # worst wins
 
 
 def pytest_addoption(parser):
@@ -76,7 +76,18 @@ def pytest_runtest_makereport(item, call):
         return
     req = _requirement_of(item)
     if req:
-        _record(item.config, req, "deviated" if is_dev else ("pass" if report.passed else "fail"))
+        # An xfail (report.wasxfail set) is a TRACKED, documented conformance gap — a keyed test that
+        # asserts the FULL requirement against an impl that doesn't yet meet it, pinned to a filed
+        # issue. It is neither a pass (would mask the gap) nor a fail (a real red); it's a known-gap.
+        # A strict XPASS re-raises as a real fail (report.passed False, no wasxfail) — the drift
+        # signal that the gap closed and the xfail should be removed.
+        if getattr(report, "wasxfail", None) is not None:
+            verdict = "known-gap"
+        elif is_dev:
+            verdict = "deviated"
+        else:
+            verdict = "pass" if report.passed else "fail"
+        _record(item.config, req, verdict)
 
 
 def pytest_report_teststatus(report, config):
@@ -100,6 +111,16 @@ def pytest_collection_modifyitems(config, items):
     if unknown:
         raise pytest.UsageError(
             f"[fm] conformance test(s) keyed to non-mandated SPEC-001 id(s) — keying defect: {unknown}")
+    # A keyed xfail is a tracked known-gap; it MUST be strict=True. A non-strict xfail keeps `wasxfail`
+    # on XPASS (Turing edge), so a CLOSED gap would silently stay known-gap forever instead of
+    # re-surfacing as a fail — the drift signal is the whole point. Enforce strict at collection.
+    for item in items:
+        if _requirement_of(item):
+            xf = item.get_closest_marker("xfail")
+            if xf is not None and xf.kwargs.get("strict") is not True:
+                raise pytest.UsageError(
+                    f"[fm] keyed xfail must set strict=True for drift signalling — a non-strict xfail "
+                    f"masks a closed gap as a permanent known-gap: {item.nodeid}")
 
 
 def pytest_terminal_summary(terminalreporter, exitstatus, config):

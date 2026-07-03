@@ -30,15 +30,18 @@ def test_unknown_keyed_id_aborts_the_run(pytester, tmp_path):
     """A test keyed to a non-mandated id is a keying defect -> the run aborts non-zero (Turing #6)."""
     spec = tmp_path / "spec.md"
     spec.write_text("#### `[FM-X-0001]` real\n*Verification: Conformance-test* — x\n")
-    pytester.makeconftest('pytest_plugins = ["fm_test_suite.plugin"]')
     pytester.makepyfile(test_u="""
         import pytest
         @pytest.mark.fm_conformance("FM-NOPE-9999")
         def test_bad():
             assert True
     """)
-    result = pytester.runpytest("--fm-spec", str(spec))
-    assert result.ret != 0                                 # keying defect -> run aborts non-zero (UsageError)
+    # -p loads the plugin early enough that its pytest_addoption fires so --fm-spec is recognized;
+    # pytest_plugins in a makeconftest does NOT register addoptions (the inner run would reject
+    # --fm-spec with a USAGE_ERROR, which non-specifically satisfies ret != 0 — a false pass).
+    result = pytester.runpytest("-p", "fm_test_suite.plugin", "--fm-spec", str(spec))
+    assert result.ret != 0                                 # keying defect -> run aborts non-zero
+    result.stderr.fnmatch_lines(["*keying defect*FM-NOPE-9999*"])  # ...specifically the keying gate, not a usage error
 
 
 def test_parser_handles_dotted_bold_operational_excludes_inspection_and_static(tmp_path):
@@ -75,6 +78,42 @@ def test_deviation_with_unsanctioned_subtype_fails(pytester):
     result = pytester.runpytest()
     assert result.ret != 0                              # unsanctioned subtype -> FAIL
     assert result.parseoutcomes().get("deviated", 0) == 0
+
+
+def test_xfail_records_as_known_gap_not_fail(pytester, tmp_path):
+    """A keyed xfail (a tracked conformance gap pinned to a filed issue) is recorded as known-gap —
+    the build stays green (exit 0) and it is counted as neither a fail (a red) nor a pass (which
+    would mask the gap). A strict XPASS re-surfaces as a real fail — the drift signal the gap closed."""
+    spec = tmp_path / "spec.md"
+    spec.write_text("#### `[FM-X-0001]` real\n*Verification: Conformance-test* — x\n")
+    pytester.makepyfile(test_gap="""
+        import pytest
+        @pytest.mark.xfail(strict=True, reason="tracked gap: issue#99")
+        @pytest.mark.fm_conformance("FM-X-0001")
+        def test_gap():
+            assert False                                 # impl does not meet the requirement yet
+    """)
+    result = pytester.runpytest("-p", "fm_test_suite.plugin", "--fm-spec", str(spec))
+    assert result.ret == 0                               # xfail is exit-safe — build green
+    assert result.parseoutcomes().get("xfailed") == 1
+    result.stdout.fnmatch_lines(["*known-gap=1 fail=0*"])  # counted as known-gap, never a fail
+
+
+def test_keyed_nonstrict_xfail_is_a_keying_defect(pytester, tmp_path):
+    """A keyed xfail without strict=True is rejected at collection — a non-strict xfail would keep a
+    closed gap masked as a permanent known-gap (Turing edge), defeating the drift signal."""
+    spec = tmp_path / "spec.md"
+    spec.write_text("#### `[FM-X-0001]` real\n*Verification: Conformance-test* — x\n")
+    pytester.makepyfile(test_ns="""
+        import pytest
+        @pytest.mark.xfail(reason="no strict -> masks a closed gap")
+        @pytest.mark.fm_conformance("FM-X-0001")
+        def test_ns():
+            assert False
+    """)
+    result = pytester.runpytest("-p", "fm_test_suite.plugin", "--fm-spec", str(spec))
+    assert result.ret != 0
+    result.stderr.fnmatch_lines(["*keyed xfail must set strict=True*"])
 
 
 def test_divergence_subtypes_parses_only_the_pge0011_table(tmp_path):
