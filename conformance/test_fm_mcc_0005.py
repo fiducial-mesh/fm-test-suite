@@ -21,3 +21,34 @@ def test_fm_mcc_0005_dependent_load_before_iam_rejected():
     frame.load(IbxPlugin())                          # a dependent (non-identity) plugin loaded first
     with pytest.raises(FrameLoadError):
         frame.load(IamPlugin(seeded_roster()))       # IAM after a dependent → G1 rejects at load
+
+
+class _AltIdentity:
+    """A second identity-seam plugin — must not be able to rebind the already-bound auth seam."""
+    name = "iam-alt"
+    provides_seam = "identity"
+
+    def validate_session(self, credentials):
+        raise NotImplementedError
+
+    def operations(self):
+        return []
+
+    def required_handles(self):
+        return []
+
+    def init(self, frame):
+        pass
+
+    def shutdown(self):
+        pass
+
+
+@pytest.mark.fm_conformance("FM-MCC-0005")
+def test_fm_mcc_0005_identity_seam_binds_once_not_rebindable():
+    """The identity seam binds ONCE by explicit `provides_seam` (never duck-typing) — a second
+    identity-seam plugin cannot rebind the auth root; it is rejected loudly at load (G2)."""
+    frame = Frame(handles={"db": lambda: None}, events=ActSink(Act(), frame_principal_id="mcc-frame"))
+    frame.load(IamPlugin(seeded_roster()))
+    with pytest.raises(FrameLoadError):
+        frame.load(_AltIdentity())
