@@ -1,0 +1,21 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "fm-test-suite"
+version = "0.1.0"
+description = "Fiducial Mesh conformance/seam/system test suite — the executable projection of SPEC-001's Verification clauses."
+readme = "README.md"
+license = { text = "GPL-3.0-or-later" }
+requires-python = ">=3.10"
+dependencies = ["pytest"]
+
+[project.scripts]
+fm-mandated = "fm_test_suite.requirements:main"   # derive the coverage denominator from SPEC-001
+
+[tool.hatch.build.targets.wheel]
+packages = ["fm_test_suite"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
