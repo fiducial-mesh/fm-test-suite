@@ -1,0 +1,37 @@
+name: fm-test-suite-ci
+
+# Harness-logic CI (Patton FIX-1): certifies the suite's OWN machinery — the SPEC-001 parser,
+# PASS/FAIL/DEVIATED verdicts, the subtype masquerade-guard, the keying-defect gate, and coverage —
+# per push, COLD on Rocky 9 (the mcc-ci pattern, GH-hosted runner). No PYTHONPATH shortcut.
+#
+# The CONFORMANCE lane (tests/ + conformance/ against the real pillars + SPEC-001) needs a
+# multi-repo checkout of fiducial-mesh/{core,spec} with a fleet App token — a follow-up job.
+
+on:
+  push:
+    paths: ['fm_test_suite/**', 'tests/**', 'pyproject.toml', '.github/workflows/**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  harness:
+    runs-on: ubuntu-latest
+    container: rockylinux:9
+    steps:
+      - name: Container prereqs (git/tar for checkout on the minimal Rocky base)
+        run: dnf install -y git tar
+
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+
+      - name: Python 3.10 venv + editable install
+        run: |
+          uv venv --python 3.10 "$RUNNER_TEMP/v"
+          uv pip install --python "$RUNNER_TEMP/v/bin/python" -e . pytest
+
+      - name: Harness-logic tests (cold; the conformance lane is the multi-repo follow-up)
+        run: "$RUNNER_TEMP/v/bin/python" -m pytest tests/ -q

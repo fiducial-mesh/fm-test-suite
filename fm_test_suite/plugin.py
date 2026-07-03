@@ -8,7 +8,8 @@ Resolves open question #2. A test keys with `@pytest.mark.fm_conformance("FM-MCC
 spec-sanctioned deviation — it must NOT fail the gate, but must NOT be a silent pass. It is
 recorded as a **passed** pytest outcome (so exit-status and JUnit stay correct — no `tests="0"`)
 carrying a `user_property` `fm_verdict=deviated` (+ the `[FM-PGE-0011]` subtype); the terminal shows
-`D DEVIATED` and coverage records it as deviated. Works in any phase, not only `call`.
+`D DEVIATED` and coverage records it as deviated. Detected in the `call` phase (where `deviated()`
+is invoked); other phases are handled defensively but not relied on.
 
 Coverage aggregates **worst-outcome** per requirement (fail > deviated > pass, Turing #6) so a
 failing test for a requirement is never masked by a later passing one; a test keyed to a
@@ -33,6 +34,12 @@ def pytest_configure(config):
     config.addinivalue_line(
         "markers", "fm_conformance(requirement): key a conformance test to a SPEC-001 [FM-*] id")
     config._fm_covered = {}                             # requirement_id -> worst verdict seen
+    # Valid DEVIATED subtypes (Patton BLOCK-1): spec-derived from the [FM-PGE-0011] table when
+    # --fm-spec is given, else the version-pinned v1.2.2 set. An unsanctioned subtype -> FAIL.
+    from . import requirements
+    spec = config.getoption("--fm-spec")
+    config._fm_valid_subtypes = (requirements.divergence_subtypes(spec) if spec
+                                 else requirements.PGE0011_SUBTYPES_V1_2_2)
 
 
 def _requirement_of(item) -> str | None:
@@ -52,10 +59,19 @@ def pytest_runtest_makereport(item, call):
     report = outcome.get_result()
     is_dev = bool(call.excinfo and call.excinfo.errisinstance(Deviation))
     if is_dev:
-        report.outcome = "passed"                      # not a failure — a known deviation
-        report.longrepr = None
-        report.user_properties.append(("fm_verdict", "deviated"))
-        report.user_properties.append(("fm_subtype", call.excinfo.value.subtype))
+        subtype = call.excinfo.value.subtype
+        if subtype not in item.config._fm_valid_subtypes:
+            # Masquerade guard (Patton BLOCK-1): an unsanctioned subtype is NOT a deviation — a fail
+            # relabeled DEVIATED with an invented subtype must FAIL, never slip through. Leave the
+            # report failed with a clear reason (mirror of the unknown-requirement-id keying gate).
+            report.longrepr = (f"[fm] DEVIATED subtype {subtype!r} is not a valid [FM-PGE-0011] "
+                               f"divergence_type — a deviation must cite a sanctioned subtype")
+            is_dev = False
+        else:
+            report.outcome = "passed"                  # sanctioned deviation — not a failure
+            report.longrepr = None
+            report.user_properties.append(("fm_verdict", "deviated"))
+            report.user_properties.append(("fm_subtype", subtype))
     if report.when != "call":
         return
     req = _requirement_of(item)
@@ -94,4 +110,6 @@ def pytest_terminal_summary(terminalreporter, exitstatus, config):
         terminalreporter.write_line(
             f"[fm] {len(covered)} requirement(s) keyed — pass --fm-spec <SPEC-001.md> for coverage vs mandated")
         return
-    terminalreporter.write_line(f"[fm] {collect.build(spec, covered).summary()}")
+    from . import requirements
+    terminalreporter.write_line(
+        f"[fm] SPEC-001 {requirements.spec_version(spec)} — {collect.build(spec, covered).summary()}")

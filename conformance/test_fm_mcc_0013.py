@@ -4,6 +4,9 @@
 import pytest
 from act import Act
 
+# The closed terminal-event set per [FM-MCC-0013], version-pinned here (Patton NIT: this is a
+# spec-drift surface — if [FM-MCC-0013] adds a terminal type, this set must be re-verified; a
+# future brick derives it from the spec like the denominator/subtypes).
 _TERMINALS = {"mcc.dispatch_completed", "mcc.auth_denied", "mcc.policy_denied",
               "mcc.policy_unavailable", "mcc.substrate_unavailable", "mcc.agent_secret_path_denied"}
 

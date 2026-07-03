@@ -59,3 +59,34 @@ def test_parser_handles_dotted_bold_operational_excludes_inspection_and_static(t
     ids = {m.requirement_id for m in parse(spec)}
     # dotted + bold + operational counted; deviation-inspection + static-only excluded
     assert ids == {"FM-X-0001", "FM-X-0001.1", "FM-X-0002"}
+
+
+def test_deviation_with_unsanctioned_subtype_fails(pytester):
+    """Masquerade guard (Patton BLOCK-1): a deviation citing an invented [FM-PGE-0011] subtype must
+    FAIL, not record DEVIATED — a fail cannot slip through relabeled with a bogus subtype."""
+    pytester.makeconftest('pytest_plugins = ["fm_test_suite.plugin"]')
+    pytester.makepyfile(test_bad="""
+        import pytest
+        from fm_test_suite.verdict import deviated
+        @pytest.mark.fm_conformance("FM-INV-0001")
+        def test_bogus():
+            deviated("totally-invented", "masquerade attempt")
+    """)
+    result = pytester.runpytest()
+    assert result.ret != 0                              # unsanctioned subtype -> FAIL
+    assert result.parseoutcomes().get("deviated", 0) == 0
+
+
+def test_divergence_subtypes_parses_only_the_pge0011_table(tmp_path):
+    from fm_test_suite.requirements import divergence_subtypes
+    spec = tmp_path / "spec.md"
+    spec.write_text(
+        "#### `[FM-PGE-0011]` Divergence\n"
+        "| `divergence_type` | Emitter | What |\n"
+        "| `mcc-partial-load` | PGE | x |\n"
+        "| `identity-by-brief` | IBX | y |\n"
+        "#### `[FM-PGE-0012]` Other\n"
+        "| `not-a-subtype` | z | z |\n"
+    )
+    # header row (`divergence_type` has an underscore) + other-requirement rows excluded
+    assert divergence_subtypes(spec) == {"mcc-partial-load", "identity-by-brief"}

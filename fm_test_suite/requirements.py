@@ -42,6 +42,45 @@ class MandatedTest:
         return "test_" + self.requirement_id.lower().replace("-", "_")
 
 
+# Pinned [FM-PGE-0011] divergence_type enumeration at SPEC-001 v1.2.2 — the ONLY valid DEVIATED
+# subtypes (interim fallback when --fm-spec is absent; divergence_subtypes() derives it from the
+# spec's table). Guards the masquerade channel (Patton BLOCK-1): a deviation must cite a sanctioned
+# subtype, else it FAILS — a relabeled fail cannot slip through with an invented subtype.
+PGE0011_SUBTYPES_V1_2_2 = frozenset({
+    "policy-block-mismatch", "identity-by-brief", "detect-layer-not-operational",
+    "subagent-worktree-precursor", "crb-codified-by-convention", "mcc-partial-load",
+    "akb-fail-open-on-irreversible-hook", "non-sovereign-reasoning", "pcs-convention-pattern",
+    "vendor-spec-conflict", "gate-2-supplemental-only",
+})
+
+_SUBTYPE_ROW = re.compile(r"^\|\s*`([a-z][a-z0-9-]+)`\s*\|")
+_VERSION = re.compile(r"^version:\s*(\S+)", re.MULTILINE)
+
+
+def spec_version(spec_path: str | Path) -> str:
+    """The SPEC-001 version from the frontmatter — stamped into coverage reports so a run always
+    discloses which spec version it was measured against (Patton NIT / anti-drift)."""
+    m = _VERSION.search(Path(spec_path).read_text(encoding="utf-8")[:400])
+    return m.group(1) if m else "unknown"
+
+
+def divergence_subtypes(spec_path: str | Path) -> frozenset[str]:
+    """The active [FM-PGE-0011] `divergence_type` set, parsed from the enumeration table in the
+    requirement (spec-derived — the valid DEVIATED subtypes; version bump re-derives, anti-drift)."""
+    subs: set[str] = set()
+    in_pge0011 = False
+    for line in Path(spec_path).read_text(encoding="utf-8").splitlines():
+        h = _REQ_HEADING.match(line)
+        if h:
+            in_pge0011 = h.group(1) == "FM-PGE-0011"
+            continue
+        if in_pge0011:
+            m = _SUBTYPE_ROW.match(line)
+            if m:
+                subs.add(m.group(1))
+    return frozenset(subs)
+
+
 def parse(spec_path: str | Path) -> list[MandatedTest]:
     """Return the mandated conformance tests, attributed to the nearest preceding requirement
     heading. One entry per requirement id (first Conformance-test clause wins)."""
