@@ -1,6 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 Agentics Labs LLC
-"""[FM-PGE-0013] Fail-closed when PGE cannot decide — conformance (keyed)."""
+"""[FM-PGE-0013] Fail-closed when PGE cannot decide — conformance (keyed).
+
+Scope: this covers the ENGINE half — PGE itself raising PolicyUnavailable when it cannot produce a
+decision. The two CONSUMER halves ([FM-PGE-0005] Gate-1 agent-code chokepoint and Gate-2 mesh
+execution-surface chokepoint each failing closed on that signal) are deferred to the deployed lane."""
 from dataclasses import dataclass, field
 
 import pytest

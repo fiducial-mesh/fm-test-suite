@@ -23,9 +23,11 @@ def test_fm_act_0001_committed_event_immutable_and_store_append_only():
         e.principal_id = "eve"                       # immutable — cannot be re-attributed after commit
     act = Act()
     act.emit(e)
+    first = act.store.all_events()[0]
     n0 = len(act.store.all_events())
     act.emit(_event(emission_id="e2"))
-    assert len(act.store.all_events()) == n0 + 1     # append-only
+    assert len(act.store.all_events()) == n0 + 1     # append-only: grows
+    assert act.store.all_events()[0] == first        # ...and never shadow-rewrites a prior record
 
 
 @pytest.mark.fm_conformance("FM-ACT-0009")

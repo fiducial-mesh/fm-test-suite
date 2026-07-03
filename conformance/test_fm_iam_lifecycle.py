@@ -69,11 +69,18 @@ def test_fm_iam_0004_suspend_resume_bumps_status_and_version():
 
 
 @pytest.mark.fm_conformance("FM-IAM-0005")
-def test_fm_iam_0005_termination_is_permanent():
-    """Termination is permanent — a terminated identity is TERMINATED and admits no further
-    mutation (TerminalStatus); no resurrection."""
+def test_fm_iam_0005_termination_is_permanent_no_resurrection():
+    """Termination is permanent — a terminated identity admits no further mutation (TerminalStatus)
+    via resume OR suspend, and the sharp resurrection vector — re-publishing the same principal_id
+    over the terminated entry — is denied (RosterWriteDenied)."""
     r = _roster()
     r.terminate("watson", writer=_PUB)
     assert IdentityContextResolver(r).resolve("watson").status is Status.TERMINATED
     with pytest.raises(TerminalStatus):
-        r.resume("watson", writer=_PUB)
+        r.resume("watson", writer=_PUB)          # no resurrection via resume
+    with pytest.raises(TerminalStatus):
+        r.suspend("watson", writer=_PUB)         # nor via suspend
+    with pytest.raises(RosterWriteDenied):       # nor by re-publishing over the terminated id
+        r.publish(IdentityRecord(principal_id="watson", fingerprint="fp:reborn",
+                  principal_type=PrincipalType.AGENT, job_code="M3", role="agent", brief="reborn"),
+                  writer=_PUB)

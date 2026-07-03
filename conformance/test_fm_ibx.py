@@ -4,8 +4,12 @@
 
 IBX is SQL-backed; these exercise the validation layer that fires BEFORE any DB access — the
 server-side enforcement that an agent cannot self-approve or write a Judge-only / undefined status.
-The full nine-field PCT contract (0001), routing-audit (0008), and worker-pool (0007/0009) seams
-need the deployed-substrate lane (real DB) and are deferred there."""
+
+Deferred to the deployed-substrate lane (real DB), and NOT covered here:
+- [FM-IBX-0004] the transition-ORDER and terminal-state semantics (unread->read->...->done/rejected)
+  — only the valid-status SET + Judge-only guard are in-memory; ordering needs the message row.
+- [FM-IBX-0001] the full nine-field PCT contract, [FM-IBX-0008] routing-audit, [FM-IBX-0007/0009]
+  worker-pool claim, [FM-IBX-0011/0012] telemetry/audit emission — all need the DB."""
 import pytest
 from ibx.server import inbox_mark
 

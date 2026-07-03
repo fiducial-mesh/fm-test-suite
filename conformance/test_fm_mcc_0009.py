@@ -14,13 +14,20 @@ from fm_test_suite.fixtures import allow_all_corpus, seeded_roster
 
 
 class _SecretPlugin:
-    """A pillar exposing a PRIVILEGED (secret-rotation) operation."""
+    """A pillar exposing a PRIVILEGED (secret-rotation) operation; records whether it ran."""
     name = "secret"
     provides_seam = None
 
+    def __init__(self):
+        self.ran = False
+
+    def _rotate(self, principal, **kw):
+        self.ran = True
+        return {"rotated": True}
+
     def operations(self):
         return [Operation(name="rotate_key", kind=OpKind.PRIVILEGED, auth_class="secret.rotate",
-                          handler=lambda principal, **kw: {"rotated": True})]
+                          handler=self._rotate)]
 
     def required_handles(self):
         return []
@@ -32,15 +39,30 @@ class _SecretPlugin:
         pass
 
 
-@pytest.mark.fm_conformance("FM-MCC-0009")
-def test_fm_mcc_0009_agent_cannot_reach_privileged_secret_path_op():
-    """A PRIVILEGED (secret-rotation / lifecycle / admin) operation is refused on the agent surface
-    AT THE FRAME BOUNDARY — an agent dispatch cannot reach the secret path, and enforcement is the
-    frame's, not the plugin's."""
+def _frame(plugin):
     frame = Frame(handles={}, events=ActSink(Act(), frame_principal_id="mcc-frame"))
     frame.load(IamPlugin(seeded_roster()))
     frame.load(PgePlugin(pge=Pge(allow_all_corpus())))
-    frame.load(_SecretPlugin())
+    frame.load(plugin)
+    return frame
 
+
+@pytest.mark.fm_conformance("FM-MCC-0009")
+def test_fm_mcc_0009_agent_dispatch_is_refused_before_the_handler_runs():
+    """A PRIVILEGED (secret-rotation) op is refused on the agent surface AT THE FRAME BOUNDARY —
+    the refusal happens *before the plugin handler runs* (the handler never executes)."""
+    plugin = _SecretPlugin()
+    frame = _frame(plugin)
     with pytest.raises(NotOnAgentSurface):
         frame.dispatch("secret", "rotate_key", credentials="watson")
+    assert plugin.ran is False                      # refused before reaching the handler
+
+
+@pytest.mark.fm_conformance("FM-MCC-0009")
+def test_fm_mcc_0009_operator_surface_reaches_the_same_op():
+    """The refusal is surface-specific, not a blanket deny: the same PRIVILEGED op DOES execute on
+    the operator surface — so the agent-surface refusal is real separation, not refuse-everywhere."""
+    plugin = _SecretPlugin()
+    frame = _frame(plugin)
+    result = frame.dispatch_operator("secret", "rotate_key", credentials="watson")
+    assert plugin.ran is True and result == {"rotated": True}
