@@ -210,14 +210,24 @@ def render_rvm(spec_path: str | Path, commit: str) -> str:
     return "\n".join(out)
 
 
+def no_annotation_ids(spec_path: str | Path) -> list[str]:
+    """Requirement ids carrying no §0.5 Verification method — a 'not merge-ready' defect (§0.5).
+    A structured check (the CI strict gate keys on this, not a fragile grep of the RVM prose)."""
+    return [r.requirement_id for r in verification_matrix(spec_path) if not r.methods]
+
+
 def main() -> None:
     import argparse
+    import sys
     from collections import Counter
 
     ap = argparse.ArgumentParser(description="Derive the mandated denominator / RVM from SPEC-001 (§0.5).")
     ap.add_argument("spec", help="path to FIDUCIAL-MESH-SPEC-001.md")
     ap.add_argument("--rvm", action="store_true",
                     help="emit the Requirements Verification Matrix (Markdown) instead of the summary")
+    ap.add_argument("--strict", action="store_true",
+                    help="exit non-zero if any requirement carries no §0.5 Verification annotation "
+                         "(a not-merge-ready defect) — the CI equality gate's strict mode")
     ap.add_argument("--commit", default="WORKING-TREE",
                     help="SPEC-001 commit stamped into the RVM SOT header (CI supplies the real sha)")
     ap.add_argument("--out", help="write the RVM to this file instead of stdout")
@@ -229,6 +239,15 @@ def main() -> None:
             Path(args.out).write_text(rvm + "\n", encoding="utf-8")
         else:
             print(rvm)
+
+    if args.strict:
+        defects = no_annotation_ids(args.spec)
+        if defects:
+            print(f"[strict] {len(defects)} requirement(s) carry no §0.5 Verification annotation "
+                  f"(not merge-ready): {', '.join(defects)}", file=sys.stderr)
+            raise SystemExit(1)
+
+    if args.rvm:
         return
 
     tests = parse(args.spec)

@@ -7,9 +7,13 @@ denominator (they read the same annotations two ways — divergence is a bug), a
 one-per-requirement per the §0.5 grammar."""
 import textwrap
 
+import pytest
+
 from fm_test_suite.requirements import (
     _SOT_HEADER,
     _method_tokens,
+    main,
+    no_annotation_ids,
     parse,
     render_rvm,
     verification_matrix,
@@ -100,6 +104,27 @@ def test_substring_trap_does_not_false_mandate(tmp_path):
     row = verification_matrix(spec)[0]
     assert row.methods == ("Test",) and row.conformance_test is False
     assert [m.requirement_id for m in parse(spec)] == []             # not in the mandated denominator
+
+
+def test_strict_exits_nonzero_on_no_annotation(tmp_path, monkeypatch):
+    """--strict (the CI gate's mode) exits non-zero and names the offending requirement when any
+    requirement carries no §0.5 annotation — a structured check, not a grep of the RVM prose."""
+    spec = tmp_path / "spec.md"
+    spec.write_text("#### `[FM-X-0001]` NoAnnotation\nBody, but no Verification line.\n")
+    assert no_annotation_ids(spec) == ["FM-X-0001"]
+    monkeypatch.setattr("sys.argv", ["fm-mandated", str(spec), "--rvm", "--strict"])
+    with pytest.raises(SystemExit) as ei:
+        main()
+    assert ei.value.code == 1
+
+
+def test_strict_passes_a_fully_annotated_spec(tmp_path, monkeypatch, capsys):
+    """--strict is a no-op on a spec where every requirement is annotated (0 defects — today's spec)."""
+    spec = tmp_path / "spec.md"
+    spec.write_text("#### `[FM-X-0001]` Ann\n*Verification: Conformance-test* — x\n")
+    monkeypatch.setattr("sys.argv", ["fm-mandated", str(spec), "--rvm", "--strict"])
+    main()                                               # no SystemExit
+    assert "`[FM-X-0001]`" in capsys.readouterr().out    # the RVM still emitted
 
 
 def test_render_rvm_sot_header_verbatim_and_row_per_requirement(tmp_path):
