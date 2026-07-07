@@ -35,7 +35,7 @@ unmergeable. Coverage = `keyed / mandated`, both sides spec-derived (anti-drift)
 ## Running
 
 ```sh
-pip install -e .            # plus the pillars it exercises: act iam pge ibx mcc
+pip install -e .            # plus the pillars it exercises: act iam pge ibx mcc fmpkg
 pytest conformance/ tests/ --fm-spec /path/to/FIDUCIAL-MESH-SPEC-001.md
 ```
 
