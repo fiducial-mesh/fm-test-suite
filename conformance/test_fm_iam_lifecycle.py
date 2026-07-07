@@ -100,6 +100,12 @@ def test_fm_iam_0003_1_identity_permanent_authority_mutable_not_conflated():
     assert after.principal_id == before.principal_id and after.fingerprint == before.fingerprint  # permanent
     assert after.role == "supervisor" and after.status is Status.SUSPENDED                        # mutable
     assert after.context_version > before.context_version
+    # the clause's named sequence: a suspended-then-RESUMED identity carries the fingerprint it was
+    # born with — resume re-authorizes the SAME identity, never mints a new one.
+    r.resume("watson", writer=_PUB)
+    resumed = r.get("watson")
+    assert resumed.status is Status.ACTIVE
+    assert resumed.principal_id == before.principal_id and resumed.fingerprint == before.fingerprint
 
 
 @pytest.mark.fm_conformance("FM-IAM-0007")

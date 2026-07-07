@@ -4,8 +4,8 @@
 
 Exercises the full IMPLEMENTED offline rejection matrix of verify_before_install. The requirement's
 architectural clauses — key-purpose separation of the signing root from ARCA identity, and the
-Go-source locally-built-output attestation — are Inspection-level / not in-memory-exercisable and are
-NOT claimed here."""
+Go-source locally-built-output attestation — are Inspection-level and deferred to the
+deployed-substrate lane (§0.4); they are NOT claimed here."""
 import pytest
 from fmpkg import Attestation, Sbom, SbomEntry, VerificationError, verify_before_install
 from fmpkg.attest import sha256_hex
