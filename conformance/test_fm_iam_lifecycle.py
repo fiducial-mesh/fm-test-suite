@@ -103,16 +103,17 @@ def test_fm_iam_0003_1_identity_permanent_authority_mutable_not_conflated():
 
 
 @pytest.mark.fm_conformance("FM-IAM-0007")
-def test_fm_iam_0007_roster_stores_no_secret_material():
-    """The Roster is the NON-secret identity store, two ways: (a) STRUCTURALLY the record has no
-    secret-bearing field — it holds a public-key FINGERPRINT, never a private key / credential /
-    token; and (b) ENFORCED — a non-secret attribute is accepted, but an attribute key naming a
-    credential/secret is refused at construction (secrets belong in Vault, [FM-IAM-0006])."""
+def test_fm_iam_0007_roster_non_secret_broad_read_write_restricted():
+    """The Roster contract, in FULL: (a) NON-secret store — structurally no secret-bearing field
+    (a public fingerprint, never a private key/credential/token) and a secret-named attribute key is
+    refused; (b) BROADLY READABLE — a published record reads back with no need-to-know gate; and
+    (c) WRITE restricted to the Publish pipeline ([FM-IAM-0008]) — a direct write via non-Publish
+    credentials is denied (the clause's Conformance-test)."""
     import dataclasses
+    # (a) non-secret store
     fields = {f.name for f in dataclasses.fields(IdentityRecord)}
     assert "fingerprint" in fields                                              # public key material only
     assert not (fields & {"private_key", "credential", "token", "secret", "password", "dsn", "pat"})
-
     ok = IdentityRecord(principal_id="p", fingerprint="fp", principal_type=PrincipalType.AGENT,
                         job_code="j", role="r", brief="b", attributes={"team": "training"})
     assert ok.attributes["team"] == "training"
@@ -120,3 +121,11 @@ def test_fm_iam_0007_roster_stores_no_secret_material():
         with pytest.raises(ValueError):
             IdentityRecord(principal_id="p", fingerprint="fp", principal_type=PrincipalType.AGENT,
                            job_code="j", role="r", brief="b", attributes={secret_key: "x"})
+
+    r = _roster()
+    # (b) broadly readable — the record reads back with no writer/ACL gate on the read path
+    assert r.get("watson").principal_id == "watson"
+    # (c) write restricted to the Publish pipeline — a non-Publish writer is denied
+    with pytest.raises(RosterWriteDenied):
+        r.publish(IdentityRecord(principal_id="eve", fingerprint="fpe", principal_type=PrincipalType.AGENT,
+                  job_code="x", role="agent", brief="x"), writer="not-the-publish-pipeline")
