@@ -7,10 +7,10 @@ from act import Act
 # The closed terminal-event set per [FM-MCC-0013], version-pinned here (Patton NIT: this is a
 # spec-drift surface — if [FM-MCC-0013] adds a terminal type, this set must be re-verified; a
 # future brick derives it from the spec like the denominator/subtypes).
-# NOTE (core#83): `mcc.agent_secret_path_denied` is a DECLARED member of this closed set but is
-# emitted NOWHERE in core — the frame collapses a privileged agent refusal into `mcc.auth_denied`
-# (see the [FM-MCC-0009] xfail). Kept in the set (it IS in the spec's taxonomy); its absence at the
-# emission site is tracked by that xfail, not by this membership check.
+# NOTE (core#84): `mcc.agent_secret_path_denied` is a DECLARED member of this closed set and is now
+# emitted at the frame boundary for an authenticated agent's privileged refusal ([FM-MCC-0009],
+# closed by core#84). Its dedicated emission + principal-id/classifier assertions live in
+# test_fm_mcc_0009.py; this set only checks the exactly-one-terminal membership invariant.
 _TERMINALS = {"mcc.dispatch_completed", "mcc.auth_denied", "mcc.policy_denied",
               "mcc.policy_unavailable", "mcc.substrate_unavailable", "mcc.agent_secret_path_denied"}
 

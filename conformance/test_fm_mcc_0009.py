@@ -47,19 +47,16 @@ def _frame(act, plugin):
     return frame
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="core#83: the frame emits mcc.auth_denied/non-agent-op for a privileged agent refusal, "
-           "not the mandated mcc.agent_secret_path_denied per [FM-MCC-0009] — a declared "
-           "[FM-MCC-0013] terminal that is emitted nowhere in core. xfail flips to XPASS (a strict "
-           "failure) the moment the frame emits the distinct terminal, signalling the gap is closed.",
-)
 @pytest.mark.fm_conformance("FM-MCC-0009")
 def test_fm_mcc_0009_agent_privileged_call_denied_at_frame_and_audited():
-    """[FM-MCC-0009], in FULL — an agent call to a PRIVILEGED op shall be (a) denied at the frame
-    boundary BEFORE the plugin handler runs, and (b) emit the distinct `mcc.agent_secret_path_denied`
-    terminal to ACT. Clause (a) holds today; clause (b) does NOT (frame emits mcc.auth_denied), so
-    this xfails on core#83. Prior versions of this test asserted only (a) and masked (b) green."""
+    """[FM-MCC-0009], in FULL — an agent-AUTHENTICATED call to a PRIVILEGED op shall be (a) denied at
+    the frame boundary BEFORE the plugin handler runs, and (b) emit the distinct
+    `mcc.agent_secret_path_denied` terminal to ACT carrying the agent's VERIFIED principal-id AND the
+    targeted privileged-operation classifier — per the Verification clause: *"the denial event lands
+    in ACT with the agent's principal-id and the targeted privileged-operation classifier."* Closed
+    by core#84 (was a strict-xfail known-gap on core#83). The principal-id + classifier assertions
+    are load-bearing: without them the test would pass on a wrong pre-auth/frame-attributed
+    implementation that emits the terminal with no principal (fm-test-suite#8 — the masking pattern)."""
     act = Act()
     plugin = _SecretPlugin()
     frame = _frame(act, plugin)
@@ -68,16 +65,22 @@ def test_fm_mcc_0009_agent_privileged_call_denied_at_frame_and_audited():
         frame.dispatch("secret", "rotate_key", credentials="watson")
     assert plugin.ran is False                                          # (a) denied before the handler ran
 
-    # (b) the mandated distinct terminal — NOT the generic mcc.auth_denied
-    emitted = [se.event.event_type for se in act.store.all_events()]
-    assert "mcc.agent_secret_path_denied" in emitted
+    # (b) the distinct terminal — principal-ATTRIBUTED to the verified agent + carrying the classifier
+    denials = [se for se in act.store.all_events()
+               if se.event.event_type == "mcc.agent_secret_path_denied"]
+    assert len(denials) == 1
+    ev = denials[0].event
+    assert ev.principal_id == "watson"                                 # VERIFIED agent id (post-auth), not frame-attributed
+    assert ev.payload["op_kind"] == "privileged"                       # the targeted privileged-operation classifier
+    assert ev.payload["class"] == "secret.rotate"
 
 
 @pytest.mark.fm_conformance("FM-MCC-0009")
 def test_fm_mcc_0009_operator_surface_reaches_the_same_op():
     """The frame-boundary refusal is surface-specific, not a blanket deny: the same PRIVILEGED op
     DOES execute on the operator surface — so the agent-surface refusal is real separation, not
-    refuse-everywhere. (This clause is met and passes; the audit-event clause is the xfail above.)"""
+    refuse-everywhere. (This clause is met and passes; the audit-event clause above is now enforced,
+    closed by core#84.)"""
     act = Act()
     plugin = _SecretPlugin()
     frame = _frame(act, plugin)
